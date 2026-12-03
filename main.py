@@ -57,6 +57,9 @@ CONFIG = {
     "show_blurb": True,       # show profile blurb/bio
     "show_health": False,     # show HIV/protection info
     "show_coords": False,     # show lat/lng of each user
+    "show_scene": True,       # show scene/kink preferences
+    "show_home": True,        # show home city and home distance
+    "show_last_seen": True,   # show last active / online status
     "max_users": 0,           # 0 = show all; set e.g. 25 to cap
 }
 
@@ -166,7 +169,62 @@ def fmt_health(h: dict) -> str:
         parts.append(f"HIV: {h['hivStatus']}")
     if h.get("protection"):
         parts.append(f"Protection: {h['protection']}")
+    imm = h.get("immunizations") or []
+    if imm:
+        parts.append(f"Immunized: {', '.join(imm)}")
     return " · ".join(parts) if parts else "—"
+
+
+def fmt_scene(scene: dict) -> str:
+    """Format scene/kink preferences into a readable string."""
+    lines = []
+    labels = {
+        "hosting":    "Hosting",
+        "public":     "Public",
+        "attraction": "Into",
+        "fetishes":   "Fetishes",
+        "kinks":      "Kinks",
+        "action":     "Action",
+        "interaction":"Interaction",
+    }
+    for key, label in labels.items():
+        vals = scene.get(key) or []
+        if vals:
+            lines.append(f"{label}: {', '.join(vals)}")
+    return "  |  ".join(lines) if lines else "—"
+
+
+def fmt_last_seen(data: dict) -> str:
+    """Return a human-readable online/last-seen string."""
+    from datetime import datetime, timezone, timedelta
+    is_broadcasting = data.get("isBroadcasting", False)
+    connect_time    = data.get("connectUpdateTime")
+    disconnect_time = data.get("disconnectTime")
+
+    now = datetime.now(timezone.utc)
+
+    def _ago(ts: str) -> str:
+        try:
+            t = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+            diff = now - t
+            secs = int(diff.total_seconds())
+            if secs < 60:
+                return f"{secs}s ago"
+            elif secs < 3600:
+                return f"{secs // 60}m ago"
+            elif secs < 86400:
+                return f"{secs // 3600}h ago"
+            else:
+                return f"{secs // 86400}d ago"
+        except Exception:
+            return ts or "?"
+
+    if is_broadcasting:
+        seen = _ago(connect_time) if connect_time else "now"
+        return f"🟢 Online  (active {seen})"
+    else:
+        seen = _ago(disconnect_time) if disconnect_time else "?"
+        return f"⚫ Offline (last seen {seen})"
 
 
 def primary_photo_url(images: list) -> str | None:
@@ -191,7 +249,14 @@ def print_user(idx: int, visitor: dict, cfg: dict):
     stats    = ext.get("stats", {})
     sx       = ext.get("sexuality", {})
     health   = ext.get("health", {})
+    scene    = ext.get("scene", {})
     blurb    = profile.get("blurb") or ""
+
+    # Home location
+    home_loc  = data.get("homeLocation", {}) or {}
+    home_city = home_loc.get("city")
+    home_admin = home_loc.get("admin_name")
+    home_dist = data.get("homeDistanceInMiles")
 
     # Hosting badge
     h_type = hosting.get("hostingType") if hosting else None
@@ -202,17 +267,38 @@ def print_user(idx: int, visitor: dict, cfg: dict):
     # Account type badge
     acct_badge = {"paid": "⭐", "promoted": "🔷", "free": "", "anonymous": "👤"}.get(acct, "")
 
+    # Suspended flag
+    suspended_str = "  ⛔ SUSPENDED" if data.get("isSuspended") else ""
+
     # Photo
     photo = primary_photo_url(images)
     photo_str = f"  📸 {photo}" if photo else "  📸 No photo"
 
     sep = "─" * 60
     print(f"\n{sep}")
-    print(f"#{idx:>3}  {acct_badge} [{acct}]  {hosting_str}")
+    print(f"#{idx:>3}  {acct_badge} [{acct}]  {hosting_str}{suspended_str}")
     print(f"  ID       : {uid}")
     print(f"  Distance : {fmt_distance(distance)}")
+    if cfg.get("show_last_seen"):
+        print(f"  Status   : {fmt_last_seen(data)}")
     print(f"  Stats    : {fmt_stats(stats)}")
     print(f"  Sexuality: {fmt_sexuality(sx)}")
+    if cfg.get("show_home"):
+        if home_city:
+            city_str = f"{home_city}, {home_admin}" if home_admin else home_city
+            dist_str = f"  ({home_dist:.1f} mi from home)" if home_dist else ""
+            print(f"  Home     : {city_str}{dist_str}")
+    if cfg.get("show_scene") and scene:
+        scene_str = fmt_scene(scene)
+        if scene_str != "—":
+            # wrap long scene info across lines
+            if len(scene_str) > 80:
+                parts = scene_str.split("  |  ")
+                print(f"  Scene    : {parts[0]}")
+                for part in parts[1:]:
+                    print(f"             {part}")
+            else:
+                print(f"  Scene    : {scene_str}")
     if cfg.get("show_health"):
         print(f"  Health   : {fmt_health(health)}")
     if cfg.get("show_coords") and loc:
@@ -284,20 +370,25 @@ def main():
     print(f"✅ Found {total} nearby user(s)  (showing {len(display)})\n")
 
     # Summary table first
-    print(f"{'#':>4}  {'Account':10}  {'Distance':10}  {'Age':>5}  {'Attitude':18}  {'ID'}")
-    print("─" * 72)
+    print(f"{'#':>4}  {'St':2}  {'Account':10}  {'Distance':10}  {'Age':>5}  {'Attitude':18}  {'Home City':20}  {'ID'}")
+    print("─" * 95)
     for i, v in enumerate(display, 1):
         d  = v.get("data", {})
         pr = d.get("profile", {})
         ex = pr.get("extended", {})
         st = ex.get("stats", {})
         sx = ex.get("sexuality", {})
+        online = "🟢" if d.get("isBroadcasting") else "⚫"
+        home_loc = d.get("homeLocation") or {}
+        home_city = home_loc.get("city") or "?"
         print(
             f"{i:>4}  "
+            f"{online:2}  "
             f"{d.get('accountType','?'):10}  "
             f"{fmt_distance(v.get('distance')):10}  "
             f"{str(st.get('age','?')):>5}  "
             f"{str(sx.get('attitude','?')):18}  "
+            f"{home_city:20}  "
             f"{v.get('_id','?')}"
         )
 
