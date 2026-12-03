@@ -4,7 +4,7 @@ import json
 url = "https://usw.api.sniffies.com/api/conversation/new"
 
 payload = {
-  "userIdTo": "6b0de99f2c30ef3a000d4adf",
+  "userIdTo": "66b6bebbbbf8ae43a2b3c405",
   "global": False,
   "conversationId": None,
   "file": None,
