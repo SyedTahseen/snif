@@ -1,181 +1,316 @@
+"""
+Sniffies Nearby Users Script
+=============================
+Fetches and lists nearby users from the Sniffies API.
+
+USAGE:
+  python sniffies_users.py
+
+CONFIGURATION:
+  Edit the CONFIG section below before running.
+
+API ENDPOINT: POST https://usw.api.sniffies.com/api/refresh
+"""
 
 import requests
 import json
-import sys
+from datetime import datetime, timezone
 
-BASE_URL = "https://usw.api.sniffies.com"
 
-# TESTING ONLY: use a fresh session, not the credentials
-# previously pasted into chat.
-COOKIE = "access_token=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiI2YjEwYjVlZDBmM2IyMzA4ODEyYmFhODkiLCJhY2NvdW50VHlwZSI6ImZyZWUiLCJwcml2YXRlIjoiMGQxMzJiODhhNjJlN2VlNjNlMDNkNDk1YTNjYTRiYTVhYWZiZThjNWZhYjFlYTFhYjg5NzQzZWUwZjVkOWFkYjRhMGEyMjUwMWQ2MDRhMGVhODJmY2I3NTc1NmY4M2Y4OWIzODNiMTVhZGVjZjUwMjlmZjhlOWZlNDNmNmUzMWMzOGM3OWVjMjI2MjBlNDIxNGI1MWIxNjMzODljN2E5MGQ3YzZkYzgwYjlkNzlhZTZmOGUyZmI3ZDYxMTJjNjQ5ODcyMDlhOTQyOTkwZjdkMWU2ZmQyZDg3MzU2NmZmNmE4YjRhYTAyNmZjYjc2NWY2MTI4OThlNjVlZmQ5YzM2NDUyMTM3ZjFkMmIzYmVhZjk4MWE4MDMzNWYxMDBlNDA0NDFmN2ZkYjhhMjhlN2FmY2Y0NjFhYjRlNDI5NGFhOTc2ZDM0ZmJhNjc2ZDVjMjBmYmNkZjNhZjMxNDM3OTU3ZGM1NDE3YmJlNjQ1MGJjMzgzMmEzZGExMjVhYzdjMDMzNzBkZjg3ZTY0NzZjYjYyZmQ3ZWZiZmYzY2JjMDk3YzYzZDRmNWI1ZDY5NTc2Njc5ZGFhYTY3MDM1ZmU0NTg1MzA3ZDliMmEwZDljNjNiMjZmODMyYjY0MTRlZmY2OTljZDM5MjlkMTQxMTJiNjJiOWRjZmVlYWI1MTljZTU5YzI2MmEyMzk2YWNkZGRiM2EyOWUxYmJiMmI0YTA2Y2ZkMDliNzkyZDg1ODA3MzZiOTQwYTM2NDcyNGMwOGU2MTMyOGEwYzc1MGFhODMyY2QyNDMzOThiNjdhYmQxNmYxYzQ1Mzc1MjRjMTYxYzVkMjE0ODRlZmIzODFkMDQ3MDhiOTUwYmY2MTZiYmI3ZDhlNmQ4ODFkYzZiYTZlMTI3NzVmIiwiaXBBZGRyZXNzIjoiMTUxLjI0MS4xOS4zNiIsInNlc3Npb25JZCI6ImQwYzRhNzIwLTNjMjQtNDk0Mi1iYjQ3LWRmOWU0MzVlYWQ3YiIsImRldmljZUlkIjoiY2JhZDBlMjctZTdhNi00ODllLTlmNjgtYjIyZGRlNzE2NWUyIiwiY2FwdGNoYSI6e30sIml2IjoiZjcwMjU4NTMxY2FlZjYzYmNlMDU1ODcyM2Q2ZTk2YzYiLCJqdXJpc2RpY3Rpb25Nb2RlIjoibnNmdyIsImlzSHVtYW4iOnRydWV9.n_PCSrx9lrGuWrxkCQUrLyO_vnSXt_NFyr7_nfMfrlA; session_id=d0c4a720-3c24-4942-bb47-df9e435ead7b"
+# ─────────────────────────────────────────────
+#  CONFIGURATION  — edit these before running
+# ─────────────────────────────────────────────
 
-HEADERS = {
-    "User-Agent": "Dalvik/2.1.0 (Linux; U; Android 16)",
-    "Accept": "application/json, text/plain, */*",
-    "Content-Type": "application/json",
-    "accept-language": "en-US,en;q=0.5",
-    "ngsw-bypass": "true",
-    "is-native": "android",
-    "native-source": "android",
-    "user-timezone": "Asia/Karachi",
-    "Cookie": COOKIE,
+CONFIG = {
+    # Your location (latitude, longitude)
+    "lat": 33.85990439779022,
+    "lng": -118.23832110241392,
+
+    # Search radius in miles (placeRadius)
+    "place_radius": "11.7",
+
+    # Your profile stats (sent with every refresh)
+    "profile": {
+        "age": 22,
+        "heightInCm": 175,
+        "gender": "man",
+    },
+
+    # Filters: set False to disable
+    "filter_guys_with_photos": True,
+    "filter_connected_now": True,
+
+    # ── Authentication ──────────────────────────
+    # Paste your full Cookie header string here:
+    "cookie": (
+        "access_token_set=true; regionCode=NH; "
+        "id=6b10b5ed0f3b2308812baa89; "
+        "authenticationTimestamp=2026-12-03T00:21:02.929Z; "
+        "vanillaModeEnabled=true; stagingEnv=main; preprodEnv=main; "
+        "user-confirmed-age=true; "
+        "session_id=d0c4a720-3c24-4942-bb47-df9e435ead7b; "
+        # ← replace the access_token below with your current one
+        "access_token=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiI2YjEwYjVlZDBmM2IyMzA4ODEyYmFhODkiLCJhY2NvdW50VHlwZSI6ImZyZWUiLCJwcml2YXRlIjoiNTM1YWMyNDA2NmVjZjhjMWM3YjI4ZTUwNjk2NDFkN2Q3ZmEzMjQxMjA2OTEyNDg2NzJiNDc4MzU3NjZmMDQxNjA0ZjdhN2QxZGY2ZGM2ZDNhZWE3MjliZDExMmM1Y2VlNGY3YWU0MjM5M2JkZDBjN2E3NDJlMmJhODMyZTUzMTI0MGVjNTEwMmJjOWVkZDk3YjI0MmZlMWEwMzZiZDg5MmMzZTM0MTM4Y2M3MWMzMzBlNThmMjVhOWUyMDRkMmM1Y2VjOWZkOTM4YzVmZGJmZDQ4Yzc1M2E0NDQ4MDA3NzU4OGQxMmEyZjJhMWE0ZWI0MzQ4MGM0MzI2NjVhM2U5NzA1YTcyYzIxN2VkYjgwMTBmMjNmODRmYTU5OGVmYzI5NjRlNmQ4MGRjZDU0OWYwYWEyNjYwNDE1NjhlYWRkM2U0ZGE4MDY2ZjhkNGRkMDZhY2RlYTBiODljNmMwMjIwOTVhYjhlZDA5NjY0ZTk3MzhiMTU0NGUwY2Q0ZWVhZTE3ZDM3NmEyNmJmYjQ5NDhmNGI0YzAzZjdiMjM3MDIxMGExZWExNzkzMzE1YTQwNjZjYzI5MTViYjczNmQ5MTUwMzUwZmE2OWQ4MGU3YzQ5OWVhYWVmNWFhYmE2NTk2YWY5MzAyM2IzZWY3MDE0NWVhOTg0MWUwZTdiYmFlMmFjMDdjYTYwZTI4MjM4MzY5YWNjMDBiNWEyYzVjYjQ1OWZiOTZhM2VlNTk4Y2EyZjQwNjA0ZDk4OTQwMzJkZDkyYjMyOTQ1YjY2OWFlMjQyYzRmYjQ1ZmNlMmM5NmJhY2JlYTkwM2U0MzdiNWZiYzM3MDE2OTQxNzdlNTY5NmMyMWFkZGVkNjRkZjIyN2FhYzkwZmM0YWVjZjc5NzM4NjZiOTlhIiwiaXBBZGRyZXNzIjoiMTUxLjI0MS4xOS4zNiIsInNlc3Npb25JZCI6ImQwYzRhNzIwLTNjMjQtNDk0Mi1iYjQ3LWRmOWU0MzVlYWQ3YiIsImRldmljZUlkIjoiY2JhZDBlMjctZTdhNi00ODllLTlmNjgtYjIyZGRlNzE2NWUyIiwiY2FwdGNoYSI6e30sIml2IjoiYWUwMzAwMDczOWRjNmViZmMyNDViYmE4NTQ2ODY0OTYiLCJqdXJpc2RpY3Rpb25Nb2RlIjoibnNmdyIsImlzSHVtYW4iOnRydWV9.KW4UUVMaYJ1QDytpEU9C3EW9uKhFSHpGQIxmNG3WOaA"
+    ),
+
+    # Display options
+    "show_blurb": True,       # show profile blurb/bio
+    "show_health": False,     # show HIV/protection info
+    "show_coords": False,     # show lat/lng of each user
+    "max_users": 0,           # 0 = show all; set e.g. 25 to cap
 }
 
-# Put your exact /api/refresh JSON request body here.
-# Use the payload from your own captured refresh request.
-REFRESH_PAYLOAD = {
-    # "your_original_refresh_field": "your_original_value"
-}
 
+# ─────────────────────────────────────────────
+#  HELPERS
+# ─────────────────────────────────────────────
 
-def refresh_users(session):
-    print("\nRefreshing nearby users...")
+IMAGE_BASE = "https://sniffies-media.imgix.net/"
 
-    response = session.post(
-        BASE_URL + "/api/refresh",
-        json=REFRESH_PAYLOAD,
-        timeout=30
-    )
-    response.raise_for_status()
-
-    data = response.json()
-
-    visitors = (
-        data.get("nearbyVisitors", {})
-            .get("visitors", [])
-    )
-
-    if not visitors:
-        print("No visitors found, or the response structure changed.")
-        return []
-
-    # Keep only records with an ID.
-    users = [
-        visitor for visitor in visitors
-        if visitor.get("_id")
-    ]
-
-    return users
-
-
-def show_users(users):
-    print("\n========== NEARBY USERS ==========")
-
-    for index, user in enumerate(users, start=1):
-        user_id = user.get("_id")
-
-        profile = (
-            user.get("data", {})
-                .get("profile", {})
-        )
-
-        name = (
-            profile.get("name")
-            or profile.get("displayName")
-            or "Profile"
-        )
-
-        print(f"{index}. {name} | ID: {user_id}")
-
-    print("==================================")
-
-
-def send_message(session, user_id, message):
-    payload = {
-        "userIdTo": user_id,
-        "global": False,
-        "conversationId": None,
-        "file": None,
-        "body": message,
-        "forcePhoneMessage": False
+def build_payload(cfg: dict) -> dict:
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+    return {
+        "timeThreshold": now,
+        "physicalLocation":  {"lat": cfg["lat"], "lng": cfg["lng"]},
+        "virtualLocation":   {"lat": cfg["lat"], "lng": cfg["lng"]},
+        "placeRadius": cfg["place_radius"],
+        "currentConversationUserIds": [],
+        "otherConversationUserIds": [],
+        "filters": {
+            "BASIC_FILTERS": {
+                "GUYS_WITH_PHOTOS": cfg["filter_guys_with_photos"],
+                "CONNECTED_NOW":    cfg["filter_connected_now"],
+            }
+        },
+        "privateExtendedProfile": {
+            "stats": {
+                "age":        cfg["profile"].get("age"),
+                "heightInCm": cfg["profile"].get("heightInCm"),
+                "weightInKg": None,
+                "endowment":  {"lengthInCm": None, "isCut": None},
+                "body":       None,
+            },
+            "sexuality": {
+                "gender":     cfg["profile"].get("gender", "man"),
+                "spectrum":   None,
+                "attitude":   None,
+                "expression": [],
+            },
+            "identity":  {"gender": None, "ethnicity": None},
+            "scene": {
+                "hosting": [], "public": [], "attraction": [],
+                "fetishes": [], "kinks": [], "action": [], "interaction": [],
+            },
+            "health": {
+                "protection": None, "hivStatus": None,
+                "immunizations": [], "drugAbuse": [], "carrying": [],
+            },
+        },
+        "chatDataTimeThreshold": 1796313895491,
     }
 
-    response = session.post(
-        BASE_URL + "/api/conversation/new",
-        json=payload,
-        timeout=30
-    )
 
-    response.raise_for_status()
-    return response.json()
+def build_headers(cookie: str) -> dict:
+    return {
+        "User-Agent":       "Dalvik/2.1.0 (Linux; U; Android 16; CPH2691 Build/UKQ1.231108.001)",
+        "Accept":           "application/json, text/plain, */*",
+        "Accept-Encoding":  "gzip",
+        "Content-Type":     "application/json",
+        "accept-language":  "en-US,en;q=0.5",
+        "ngsw-bypass":      "true",
+        "is-native":        "android",
+        "native-source":    "android",
+        "user-timezone":    "Asia/Karachi",
+        "Cookie":           cookie,
+    }
 
+
+def fmt_distance(miles: float | None) -> str:
+    if miles is None:
+        return "? mi"
+    return f"{miles:.2f} mi"
+
+
+def fmt_stats(stats: dict) -> str:
+    parts = []
+    if stats.get("age"):
+        parts.append(f"Age {stats['age']}")
+    if stats.get("heightInCm"):
+        parts.append(f"{stats['heightInCm']} cm")
+    if stats.get("weightInKg"):
+        parts.append(f"{stats['weightInKg']} kg")
+    if stats.get("body"):
+        parts.append(stats["body"])
+    end = stats.get("endowment", {})
+    if end and end.get("lengthInCm"):
+        cut = "cut" if end.get("isCut") else "uncut"
+        parts.append(f"{end['lengthInCm']} cm {cut}")
+    return " · ".join(parts) if parts else "—"
+
+
+def fmt_sexuality(sx: dict) -> str:
+    parts = []
+    for key in ("gender", "spectrum", "attitude"):
+        v = sx.get(key)
+        if v:
+            parts.append(v)
+    expr = sx.get("expression") or []
+    if expr:
+        parts.append(", ".join(expr))
+    return " / ".join(parts) if parts else "—"
+
+
+def fmt_health(h: dict) -> str:
+    parts = []
+    if h.get("hivStatus"):
+        parts.append(f"HIV: {h['hivStatus']}")
+    if h.get("protection"):
+        parts.append(f"Protection: {h['protection']}")
+    return " · ".join(parts) if parts else "—"
+
+
+def primary_photo_url(images: list) -> str | None:
+    for img in images:
+        path = img.get("path", "")
+        if path and path not in ("EMPTY_PRIMARY",):
+            return IMAGE_BASE + path
+    return None
+
+
+def print_user(idx: int, visitor: dict, cfg: dict):
+    uid      = visitor.get("_id", "?")
+    distance = visitor.get("distance")
+    data     = visitor.get("data", {})
+    profile  = data.get("profile", {})
+    ext      = profile.get("extended", {})
+    loc      = visitor.get("location", {})
+    acct     = data.get("accountType", "?")
+    hosting  = profile.get("hostingStatus", {})
+    images   = profile.get("images", [])
+
+    stats    = ext.get("stats", {})
+    sx       = ext.get("sexuality", {})
+    health   = ext.get("health", {})
+    blurb    = profile.get("blurb") or ""
+
+    # Hosting badge
+    h_type = hosting.get("hostingType") if hosting else None
+    hosting_map = {"S": "🏠 Hosting", "C": "🚗 Car", "GH": "👁 Glory Hole",
+                   "LP": "📍 Location", "T": "✈ Travel"}
+    hosting_str = hosting_map.get(h_type, "") if h_type else ""
+
+    # Account type badge
+    acct_badge = {"paid": "⭐", "promoted": "🔷", "free": "", "anonymous": "👤"}.get(acct, "")
+
+    # Photo
+    photo = primary_photo_url(images)
+    photo_str = f"  📸 {photo}" if photo else "  📸 No photo"
+
+    sep = "─" * 60
+    print(f"\n{sep}")
+    print(f"#{idx:>3}  {acct_badge} [{acct}]  {hosting_str}")
+    print(f"  ID       : {uid}")
+    print(f"  Distance : {fmt_distance(distance)}")
+    print(f"  Stats    : {fmt_stats(stats)}")
+    print(f"  Sexuality: {fmt_sexuality(sx)}")
+    if cfg.get("show_health"):
+        print(f"  Health   : {fmt_health(health)}")
+    if cfg.get("show_coords") and loc:
+        print(f"  Location : lat={loc.get('lat')}, lon={loc.get('lon')}")
+    if cfg.get("show_blurb") and blurb.strip():
+        short = blurb.strip().replace("\n", " ")
+        if len(short) > 120:
+            short = short[:117] + "…"
+        print(f"  Bio      : {short}")
+    print(photo_str)
+
+
+# ─────────────────────────────────────────────
+#  MAIN
+# ─────────────────────────────────────────────
 
 def main():
-    if "YOUR_FRESH_TOKEN" in COOKIE:
-        sys.exit("Add your fresh session credentials first.")
+    print("=" * 60)
+    print("  Sniffies Nearby Users")
+    print("=" * 60)
 
-    if not REFRESH_PAYLOAD:
-        sys.exit(
-            "Add your original /api/refresh JSON payload "
-            "to REFRESH_PAYLOAD first."
-        )
+    if "YOUR_ACCESS_TOKEN_HERE" in CONFIG["cookie"]:
+        print("\n⚠  WARNING: Replace YOUR_ACCESS_TOKEN_HERE in the cookie"
+              " field inside CONFIG before running.\n")
 
-    session = requests.Session()
-    session.headers.update(HEADERS)
+    payload = build_payload(CONFIG)
+    headers = build_headers(CONFIG["cookie"])
+
+    print(f"\n📡 Requesting nearby users at ({CONFIG['lat']:.4f}, {CONFIG['lng']:.4f}) …\n")
 
     try:
-        users = refresh_users(session)
+        resp = requests.post(
+            "https://usw.api.sniffies.com/api/refresh",
+            data=json.dumps(payload),
+            headers=headers,
+            timeout=15,
+        )
+    except requests.RequestException as e:
+        print(f"❌ Request failed: {e}")
+        return
 
-        if not users:
-            return
+    if resp.status_code != 200:
+        print(f"❌ HTTP {resp.status_code}: {resp.text[:300]}")
+        return
 
-        show_users(users)
-
-        choice = input(
-            "\nEnter the number of the user to message "
-            "(or 0 to exit): "
-        ).strip()
-
-        if not choice.isdigit():
-            print("Invalid selection.")
-            return
-
-        number = int(choice)
-
-        if number == 0:
-            return
-
-        if number < 1 or number > len(users):
-            print("Selection is out of range.")
-            return
-
-        selected_user = users[number - 1]
-        user_id = selected_user["_id"]
-
-        message = input("\nEnter your message: ").strip()
-
-        if not message:
-            print("Message cannot be empty.")
-            return
-
-        print("\n========== MESSAGE PREVIEW ==========")
-        print("Recipient ID:", user_id)
-        print("Message:", message)
-        print("=====================================")
-
-        confirmation = input(
-            'Type YES to send this message: '
-        ).strip()
-
-        if confirmation != "YES":
-            print("Message cancelled.")
-            return
-
-        result = send_message(session, user_id, message)
-
-        print("\nServer response:", result.get("message"))
-
-        submitted = result.get("submittedMessage", {})
-        if submitted:
-            print("Message ID:", submitted.get("_id"))
-            print("Conversation ID:", submitted.get("conversationId"))
-
-    except requests.RequestException as error:
-        print("Network/API error:", error)
+    try:
+        body = resp.json()
     except ValueError:
-        print("Could not parse the server response.")
-    finally:
-        session.close()
+        print("❌ Could not parse JSON response.")
+        print(resp.text[:500])
+        return
+
+    # Save updated token from response header
+    new_token = resp.cookies.get("access_token")
+    if new_token:
+        print(f"🔑 New access_token received (save it for next run):\n{new_token[:60]}…\n")
+
+    nearby = body.get("nearbyVisitors", {})
+    visitors = nearby.get("visitors", [])
+    total = len(visitors)
+
+    if not visitors:
+        print("😶 No nearby visitors found (try adjusting filters or location).")
+        return
+
+    max_u = CONFIG["max_users"]
+    display = visitors[:max_u] if max_u else visitors
+
+    print(f"✅ Found {total} nearby user(s)  (showing {len(display)})\n")
+
+    # Summary table first
+    print(f"{'#':>4}  {'Account':10}  {'Distance':10}  {'Age':>5}  {'Attitude':18}  {'ID'}")
+    print("─" * 72)
+    for i, v in enumerate(display, 1):
+        d  = v.get("data", {})
+        pr = d.get("profile", {})
+        ex = pr.get("extended", {})
+        st = ex.get("stats", {})
+        sx = ex.get("sexuality", {})
+        print(
+            f"{i:>4}  "
+            f"{d.get('accountType','?'):10}  "
+            f"{fmt_distance(v.get('distance')):10}  "
+            f"{str(st.get('age','?')):>5}  "
+            f"{str(sx.get('attitude','?')):18}  "
+            f"{v.get('_id','?')}"
+        )
+
+    print("\n" + "=" * 60)
+    print("  DETAILED PROFILES")
+    print("=" * 60)
+
+    for i, v in enumerate(display, 1):
+        print_user(i, v, CONFIG)
+
+    print(f"\n{'─'*60}")
+    print(f"Total shown: {len(display)} / {total}")
+    print("Done. ✓")
 
 
 if __name__ == "__main__":
