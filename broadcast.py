@@ -98,7 +98,7 @@ def fetch_online_users(cfg: dict) -> list[dict]:
 
     print(f"📡 Fetching nearby users at ({cfg['lat']:.4f}, {cfg['lng']:.4f}) …")
     resp = requests.post(
-        "https://usw.api.sniffies.com/api/refresh",
+        "https://uswapi2.sniffies.com/api/refresh",
         data=json.dumps(payload),
         headers=headers,
         timeout=15,
@@ -122,7 +122,7 @@ def fetch_online_users(cfg: dict) -> list[dict]:
 
 def send_message(user_id: str, message: str, cookie: str) -> bool:
     """Send a message to a single user. Returns True on success."""
-    url = "https://usw.api.sniffies.com/api/conversation/new"
+    url = "https://uswapi2.sniffies.com/api/conversation/new"
 
     payload = {
         "userIdTo": user_id,
