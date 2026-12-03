@@ -4,11 +4,11 @@ import json
 url = "https://usw.api.sniffies.com/api/conversation/new"
 
 payload = {
-  "userIdTo": "6784b3cb52a87c54b556f770",
+  "userIdTo": "6b0de99f2c30ef3a000d4adf",
   "global": False,
   "conversationId": None,
   "file": None,
-  "body": "Hi",
+  "body": "Hhiii",
   "forcePhoneMessage": False
 }
 
