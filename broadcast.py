@@ -3,24 +3,25 @@ Sniffies Broadcast Script
 ==========================
 Fetches online nearby users from the Sniffies API (via main.py logic),
 then asks you for a message and sends it to each online user one by one
-with a 1-second delay between sends.
+with randomized delays to avoid Cloudflare detection.
+
+REQUIRES:
+  pip install curl_cffi
 
 USAGE:
   python broadcast.py
-
-CONFIGURATION:
-  Edit the CONFIG section (same as main.py).
 """
 
-import requests
 import json
 import time
+import random
 from datetime import datetime, timezone
+from curl_cffi import requests as cf_requests
 from config import CONFIG
 
 
 # ─────────────────────────────────────────────
-#  HELPERS (from main.py)
+#  HELPERS
 # ─────────────────────────────────────────────
 
 def build_payload(cfg: dict) -> dict:
@@ -67,17 +68,19 @@ def build_payload(cfg: dict) -> dict:
 
 
 def build_headers(cookie: str) -> dict:
+    """Headers that closely match a real Android OkHttp request."""
     return {
-        "User-Agent":      "Dalvik/2.1.0 (Linux; U; Android 16; CPH2691 Build/UKQ1.231108.001)",
-        "Accept":          "application/json, text/plain, */*",
-        "Accept-Encoding": "gzip",
-        "Content-Type":    "application/json",
-        "accept-language": "en-US,en;q=0.5",
-        "ngsw-bypass":     "true",
-        "is-native":       "android",
-        "native-source":   "android",
-        "user-timezone":   "Asia/Karachi",
-        "Cookie":          cookie,
+        "User-Agent":        "Dalvik/2.1.0 (Linux; U; Android 16; CPH2691 Build/UKQ1.231108.001)",
+        "Accept":            "application/json, text/plain, */*",
+        "Accept-Encoding":   "gzip, deflate, br",
+        "Accept-Language":   "en-US,en;q=0.9",
+        "Content-Type":      "application/json",
+        "Connection":        "Keep-Alive",
+        "ngsw-bypass":       "true",
+        "is-native":         "android",
+        "native-source":     "android",
+        "user-timezone":     "Asia/Karachi",
+        "Cookie":            cookie,
     }
 
 
@@ -85,6 +88,13 @@ def fmt_distance(miles: float | None) -> str:
     if miles is None:
         return "? mi"
     return f"{miles:.2f} mi"
+
+
+def human_delay(base: float = 8.0, jitter: float = 6.0):
+    """Sleep for base ± jitter seconds to mimic human timing."""
+    delay = base + random.uniform(-jitter, jitter)
+    delay = max(3.0, delay)  # never less than 3s
+    time.sleep(delay)
 
 
 # ─────────────────────────────────────────────
@@ -97,10 +107,13 @@ def fetch_online_users(cfg: dict) -> list[dict]:
     headers = build_headers(cfg["cookie"])
 
     print(f"📡 Fetching nearby users at ({cfg['lat']:.4f}, {cfg['lng']:.4f}) …")
-    resp = requests.post(
+
+    # curl_cffi impersonates Android's OkHttp TLS fingerprint
+    resp = cf_requests.post(
         "https://uswapi2.sniffies.com/api/refresh",
         data=json.dumps(payload),
         headers=headers,
+        impersonate="chrome110",  # closest TLS fingerprint to OkHttp
         timeout=15,
     )
 
@@ -110,14 +123,12 @@ def fetch_online_users(cfg: dict) -> list[dict]:
 
     body = resp.json()
     visitors = body.get("nearbyVisitors", {}).get("visitors", [])
-
-    # Filter to online only (isBroadcasting == True)
     online = [v for v in visitors if v.get("data", {}).get("isBroadcasting", False)]
     return online
 
 
 # ─────────────────────────────────────────────
-#  SEND MESSAGE (from write.py)
+#  SEND MESSAGE
 # ─────────────────────────────────────────────
 
 def send_message(user_id: str, message: str, cookie: str) -> bool:
@@ -135,21 +146,36 @@ def send_message(user_id: str, message: str, cookie: str) -> bool:
 
     headers = build_headers(cookie)
 
-    try:
-        response = requests.post(
-            url,
-            data=json.dumps(payload),
-            headers=headers,
-            timeout=15,
-        )
-        if response.status_code in (200, 201):
-            return True
-        else:
-            print(f"     ⚠  HTTP {response.status_code}: {response.text[:200]}")
+    wait = 30
+    max_retries = 5
+
+    for attempt in range(1, max_retries + 1):
+        try:
+            response = cf_requests.post(
+                url,
+                data=json.dumps(payload),
+                headers=headers,
+                impersonate="chrome110",
+                timeout=15,
+            )
+            if response.status_code in (200, 201):
+                return True
+            elif response.status_code == 429:
+                if attempt < max_retries:
+                    print(f"\n     ⏳ Rate limited. Waiting {wait}s (retry {attempt}/{max_retries - 1})… ", end="", flush=True)
+                    time.sleep(wait)
+                    wait *= 2
+                else:
+                    print(f"\n     ⚠  Rate limited after {max_retries} attempts. Giving up.")
+                    return False
+            else:
+                print(f"\n     ⚠  HTTP {response.status_code}: {response.text[:200]}")
+                return False
+        except Exception as e:
+            print(f"\n     ⚠  Request error: {e}")
             return False
-    except requests.RequestException as e:
-        print(f"     ⚠  Request error: {e}")
-        return False
+
+    return False
 
 
 # ─────────────────────────────────────────────
@@ -161,7 +187,6 @@ def main():
     print("  Sniffies Broadcast")
     print("=" * 60)
 
-    # 1. Fetch online users
     online_users = fetch_online_users(CONFIG)
 
     if not online_users:
@@ -171,7 +196,6 @@ def main():
     max_u = CONFIG["max_users"]
     targets = online_users[:max_u] if max_u else online_users
 
-    # 2. Show who will receive the message
     print(f"\n🟢 {len(targets)} online user(s) found:\n")
     print(f"  {'#':>3}  {'Distance':10}  {'ID'}")
     print("  " + "─" * 45)
@@ -182,7 +206,6 @@ def main():
         label = f"{name}  " if name else ""
         print(f"  {i:>3}  {dist:10}  {label}{uid}")
 
-    # 3. Ask for the broadcast message
     print()
     message = input("✏️  Enter your broadcast message: ").strip()
 
@@ -190,7 +213,6 @@ def main():
         print("❌ Empty message. Aborting.")
         return
 
-    # 4. Confirm before sending
     print(f"\n📨 About to send to {len(targets)} user(s):")
     print(f'   "{message}"')
     confirm = input("\nSend? (y/N): ").strip().lower()
@@ -198,7 +220,6 @@ def main():
         print("Aborted.")
         return
 
-    # 5. Send one by one with 1-second delay
     print()
     success = 0
     fail    = 0
@@ -215,10 +236,9 @@ def main():
             print("❌ failed")
             fail += 1
 
-        if i < len(targets):          # no delay after the last one
-            time.sleep(1)
+        if i < len(targets):
+            human_delay(base=8.0, jitter=5.0)  # ~3–13s random delay
 
-    # 6. Summary
     print(f"\n{'─'*60}")
     print(f"✅ Sent: {success}  ❌ Failed: {fail}  Total: {len(targets)}")
     print("Done. ✓")
